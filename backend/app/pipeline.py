@@ -47,6 +47,7 @@ def run_pipeline(meeting_id: int) -> None:
                     )
                 )
             meeting.summary = result.summary
+            meeting.topic_details = getattr(result, "topic_details", None)
             meeting.status = "ready"
             db.flush()
             meeting.processing_seconds = round(time.perf_counter() - started, 1)

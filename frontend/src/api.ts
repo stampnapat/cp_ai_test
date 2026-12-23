@@ -29,6 +29,7 @@ export type MeetingSummary = {
 export type MeetingDetail = MeetingSummary & {
   summary: string | null;
   error: string | null;
+  topic_details: string[] | null;
   attendees: User[];
   action_items: ActionItem[];
 };

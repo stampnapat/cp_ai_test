@@ -95,3 +95,12 @@ def test_add_details_failure_keeps_items(monkeypatch):
     monkeypatch.setattr(ex, "chat_json", boom)
     items = [ExtractedItem(task="ก", owner=None, deadline=None, deadline_text="", approver=None)]
     assert [(i.task, i.detail) for i in ex.add_details("x", items)] == [("ก", "")]
+
+
+def test_topic_details_align_with_summary_lines(monkeypatch):
+    from app import extract as ex
+    from app.schemas import TopicResult
+
+    reply = TopicResult(topics=[{"topic_number": 2, "detail": " ของข้อสอง "}, {"topic_number": 9, "detail": "เกิน"}])
+    monkeypatch.setattr(ex, "chat_json", lambda messages, model: reply)
+    assert ex.topic_details("x", "- ก\n\n- ข") == ["", "ของข้อสอง"]
