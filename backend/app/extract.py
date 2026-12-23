@@ -1,0 +1,117 @@
+"""prompt + pipeline สรุปประชุม: ฟังก์ชัน extract() ไม่แตะ DB (ทั้ง API และ eval เรียกตัวนี้)"""
+
+import calendar
+import re
+from datetime import date, timedelta
+
+from app.llm import chat_json
+from app.schemas import ExtractionResult
+
+ALL_OWNER_WORDS = {"ทุกคน", "ทุกฝ่าย", "ทุกท่าน"}
+THAI_WEEKDAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"]
+THAI_MONTHS = [
+    "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+    "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+]
+
+
+def normalize_name(name: str | None) -> str | None:
+    """ตัดคำว่า "คุณ" และช่องว่าง; คำว่า ทุกคน/ทุกฝ่าย/ทุกท่าน รวมเป็น "ทุกคน" """
+    if name is None:
+        return None
+    key = name.replace("คุณ", "").replace(" ", "").strip()
+    if key in ALL_OWNER_WORDS:
+        return "ทุกคน"
+    return key or None
+
+
+def _month_end(d: date) -> date:
+    return d.replace(day=calendar.monthrange(d.year, d.month)[1])
+
+
+def date_reference(meeting_date: date) -> str:
+    """ตารางวันที่อ้างอิง ให้ LLM แปลงคำอย่าง "วันศุกร์นี้" เป็นวันที่จริงโดยไม่ต้องคำนวณเอง"""
+    lines = [
+        f"- วันประชุม (วันนี้) = {meeting_date.isoformat()} "
+        f"(วัน{THAI_WEEKDAYS[meeting_date.weekday()]})"
+    ]
+    week_start = meeting_date - timedelta(days=meeting_date.weekday())
+    for offset, label in ((0, "นี้"), (7, "หน้า")):
+        for i, weekday in enumerate(THAI_WEEKDAYS):
+            d = week_start + timedelta(days=offset + i)
+            if d >= meeting_date:
+                lines.append(f"- วัน{weekday}{label} = {d.isoformat()}")
+    this_end = _month_end(meeting_date)
+    next_end = _month_end(this_end + timedelta(days=1))
+    lines.append(f"- สิ้นเดือนนี้ = {this_end.isoformat()}")
+    lines.append(f"- สิ้นเดือนหน้า = {next_end.isoformat()}")
+    first = meeting_date.replace(day=1)
+    for i in range(12):
+        m = (first.month - 1 + i) % 12 + 1
+        y = first.year + (first.month - 1 + i) // 12
+        lines.append(f"- เดือน{THAI_MONTHS[m - 1]} ที่ใกล้ที่สุด = ปี {y} (ค.ศ.) เดือน {m:02d}")
+    return "\n".join(lines)
+
+
+SYSTEM_PROMPT = """คุณเป็นเลขานุการที่สรุปการประชุมผู้บริหารเป็นภาษาไทย ตอบเป็น JSON ตาม schema เท่านั้น
+
+summary:
+- ภาษาไทย 3 ถึง 5 บรรทัดเท่านั้น (ห้ามเกิน 5 บรรทัด) แต่ละบรรทัดขึ้นต้นด้วย "- " คั่นด้วย \\n
+- หนึ่งบรรทัดต่อหนึ่งวาระสำคัญ เขียนสั้น ๆ พร้อมตัวเลขสำคัญ ไม่ต้องลงรายละเอียดว่าใครทำอะไร
+
+action_items (กฎ):
+1. ดึงเฉพาะงานที่มีคนรับไปทำ หรือที่ประธานสั่งชัดเจน เป็นงานที่ต้องทำหลังประชุม
+2. ถ้าวาระใดประธานบอกว่า "ไม่ต้องมีมติ" หรือแค่ให้ทีมอื่น "ดำเนินการต่อ" ไปตามปกติ ห้ามสร้าง action item จากวาระนั้นเลยแม้แต่ข้อเดียว
+3. คำขอ ข้อสงสัย หรือการรายงานสถานะ ไม่ใช่ action item จนกว่าจะมีการสั่งงานหรือรับงาน
+4. ถ้าประโยคเดียวสั่งหลายคนทำหลายงาน ให้แยกเป็นหนึ่ง item ต่อหนึ่งงาน
+   งานที่ประธานบอกให้ "ทุกคน" หรือ "ทุกฝ่าย" ทำหรือรับทราบเพื่อปฏิบัติ (เช่น ส่งเอกสารภายในวันที่กำหนด) เป็น action item ที่ owner = "ทุกคน" ต้องดึงออกมาเสมอ
+5. task: เขียนสั้น ๆ ขึ้นต้นด้วยคำกริยา บอกว่าทำอะไรเรื่องอะไร
+6. owner: ชื่อคนที่ต้องทำ เขียนตามรายชื่อผู้เข้าประชุม เช่น "คุณสมชาย" ถ้าเป็นงานของทุกคน/ทุกฝ่ายให้ตอบ "ทุกคน" ถ้าเป็นทีมหรือคนที่ไม่อยู่ในรายชื่อให้เขียนตามที่พูด
+7. approver: คนที่มีหน้าที่ "อนุมัติ" เรื่องนี้ ใช้เฉพาะเมื่อมีคำว่าอนุมัติเกี่ยวกับงานนั้นโดยตรง
+   - "คุณสมชายทำแผนมาให้ผมอนุมัติ" → owner คุณสมชาย, approver คือคนพูดประโยคนี้
+   - "คุณสมหญิงพิจารณาอนุมัติงบ X" → owner คุณสมหญิง และ approver ก็คือคุณสมหญิง (คนที่อนุมัติคือตัวเอง)
+   - "ส่งเอกสาร/งบ/รายละเอียดให้คุณสมหญิง หรือให้ฝ่ายการเงิน" → เป็นแค่การส่ง ไม่ใช่การอนุมัติ approver = null
+   - งานที่ไม่มีคำว่าอนุมัติ → approver = null
+8. deadline_text: คำบอกกำหนดเวลาที่ผูกกับงานนั้นในประโยคเดียวกัน ตามต้นฉบับ เช่น "วันศุกร์นี้", "ที่ประชุมครั้งหน้า" ห้ามยืมกำหนดเวลาของงานอื่น ถ้าไม่มีให้เป็น ""
+9. deadline: วันที่ "YYYY-MM-DD" (ค.ศ.) ที่แปลงจาก deadline_text ของงานนั้นเท่านั้น โดยดูตารางวันที่อ้างอิงด้านล่าง
+   - "วันที่ N" ที่ไม่บอกเดือน หมายถึงวันที่ N ของเดือนเดียวกับวันประชุม
+   - ชื่อเดือนที่ไม่บอกปี หมายถึงเดือนนั้นที่ใกล้ที่สุดหลังวันประชุม (ดูตาราง)
+   - ปี พ.ศ. ให้ลบ 543 เป็น ค.ศ.
+   - deadline_text ที่ไม่ใช่วันที่แน่นอน เช่น "ที่ประชุมครั้งหน้า" หรือ "เร็ว ๆ นี้" หรือ "" → deadline = null
+10. ตอบเป็นภาษาไทย"""
+
+
+def build_messages(transcript: str, meeting_date: date, attendee_names: list[str]) -> list[dict]:
+    user = (
+        f"ผู้เข้าประชุม: {', '.join(attendee_names)}\n\n"
+        f"ตารางวันที่อ้างอิง:\n{date_reference(meeting_date)}\n\n"
+        f"transcript:\n{transcript}"
+    )
+    return [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user},
+    ]
+
+
+# คำที่บอกว่า deadline_text อ้างถึงวันจริง (ตัวเลข ชื่อวัน ชื่อเดือน หรือสิ้นเดือน)
+_DATE_HINT = re.compile(
+    r"\d|สิ้นเดือน|พรุ่งนี้|วัน(" + "|".join(THAI_WEEKDAYS) + r")|"
+    + "|".join(m[:4] for m in THAI_MONTHS)
+)
+_APPROVE_TASK = re.compile(r"^(พิจารณา)?อนุมัติ")
+
+
+def _clean(result: ExtractionResult) -> ExtractionResult:
+    """กฎที่ตรวจได้แน่นอน ใช้ซ้ำบนคำตอบของ LLM (โมเดล 8B ทำพลาดบ่อยในสองจุดนี้)"""
+    for item in result.action_items:
+        # deadline ต้องมาจากคำที่อ้างถึงวันจริง ไม่อย่างนั้นเป็นวันที่ที่โมเดลเดาเอง
+        if not _DATE_HINT.search(item.deadline_text):
+            item.deadline = None
+        # งานที่ตัวงานคือ "อนุมัติ ..." คนอนุมัติก็คือคนรับงาน
+        if item.owner and _APPROVE_TASK.match(item.task.strip()):
+            item.approver = item.owner
+    return result
+
+
+def extract(transcript: str, meeting_date: date, attendee_names: list[str]) -> ExtractionResult:
+    return _clean(chat_json(build_messages(transcript, meeting_date, attendee_names), ExtractionResult))
