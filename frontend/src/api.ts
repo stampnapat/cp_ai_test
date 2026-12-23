@@ -4,6 +4,7 @@ export type ActionItem = {
   id: number;
   meeting_id: number;
   task: string;
+  detail: string;
   owner_id: number | null;
   owner_is_all: boolean;
   owner_name_raw: string;
@@ -12,6 +13,8 @@ export type ActionItem = {
   approver_id: number | null;
   status: "draft" | "confirmed";
   edited_by_human: boolean;
+  done: boolean;
+  approved: boolean;
 };
 
 export type MeetingSummary = {

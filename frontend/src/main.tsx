@@ -19,6 +19,7 @@ function Layout() {
   const [userId, setUserId] = useState<number | null>(null);
   const [meetings, setMeetings] = useState<MeetingSummary[]>([]);
   const [approvalCount, setApprovalCount] = useState(0);
+  const [approvalsVersion, setApprovalsVersion] = useState(0);
   const [error, setError] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
@@ -43,9 +44,15 @@ function Layout() {
       .then(setMeetings)
       .catch(() => setMeetings([]));
     api<MyActionItem[]>("/me/approvals")
-      .then((rows) => setApprovalCount(rows.length))
+      .then((rows) => setApprovalCount(rows.filter((r) => !r.approved).length))
       .catch(() => setApprovalCount(0));
-  }, [userId, location.pathname]);
+  }, [userId, location.pathname, approvalsVersion]);
+
+  useEffect(() => {
+    const bump = () => setApprovalsVersion((v) => v + 1);
+    window.addEventListener("approvals-changed", bump);
+    return () => window.removeEventListener("approvals-changed", bump);
+  }, []);
 
   function switchUser(id: number) {
     storeUserId(id);

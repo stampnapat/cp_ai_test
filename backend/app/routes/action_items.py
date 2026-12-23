@@ -3,7 +3,7 @@ from sqlalchemy import select
 
 from app.deps import DB, CurrentUser, require_attendee, visible_to
 from app.models import ActionItem, Meeting
-from app.schemas import ActionItemOut, ActionItemUpdate
+from app.schemas import ActionItemOut, ActionItemUpdate, ApprovedUpdate, DoneUpdate
 
 router = APIRouter()
 
@@ -14,6 +14,8 @@ def apply_fields(item: ActionItem, meeting: Meeting, fields: dict) -> None:
     for key in ("owner_id", "approver_id"):
         if fields.get(key) is not None and fields[key] not in by_id:
             raise HTTPException(422, f"{key} ต้องเป็นผู้เข้าประชุมนี้")
+    if "approver_id" in fields and fields["approver_id"] != item.approver_id:
+        item.approved = False  # เปลี่ยนผู้อนุมัติ ต้องอนุมัติใหม่
     for key, value in fields.items():
         setattr(item, key, value)
     if fields.get("owner_is_all"):
@@ -27,12 +29,17 @@ def apply_fields(item: ActionItem, meeting: Meeting, fields: dict) -> None:
     item.edited_by_human = True
 
 
-def _get_draft_item(db: DB, item_id: int, user) -> ActionItem:
+def _get_visible_item(db: DB, item_id: int, user) -> ActionItem:
     item = db.scalar(
         select(ActionItem).join(Meeting).where(ActionItem.id == item_id, visible_to(user.id))
     )
     if item is None:
         raise HTTPException(404, "ไม่พบ action item")
+    return item
+
+
+def _get_draft_item(db: DB, item_id: int, user) -> ActionItem:
+    item = _get_visible_item(db, item_id, user)
     require_attendee(item.meeting, user)
     if item.status == "confirmed":
         raise HTTPException(409, "action item นี้ยืนยันแล้ว แก้ไขหรือลบไม่ได้")
@@ -57,3 +64,22 @@ def delete_action_item(item_id: int, db: DB, user: CurrentUser):
     db.delete(item)
     db.commit()
     return Response(status_code=204)
+
+
+@router.put("/action-items/{item_id}/done", response_model=ActionItemOut)
+def set_done(item_id: int, body: DoneUpdate, db: DB, user: CurrentUser):
+    item = _get_visible_item(db, item_id, user)
+    require_attendee(item.meeting, user)
+    item.done = body.done
+    db.commit()
+    return item
+
+
+@router.put("/action-items/{item_id}/approved", response_model=ActionItemOut)
+def set_approved(item_id: int, body: ApprovedUpdate, db: DB, user: CurrentUser):
+    item = _get_visible_item(db, item_id, user)
+    if item.approver_id != user.id:
+        raise HTTPException(403, "เฉพาะผู้อนุมัติเท่านั้นที่อนุมัติได้")
+    item.approved = body.approved
+    db.commit()
+    return item

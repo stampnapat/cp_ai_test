@@ -26,7 +26,8 @@ def _chat(client: httpx.Client, messages: list[dict], schema: dict) -> str:
             "format": schema,
             "think": False,
             "stream": False,
-            "options": {"temperature": 0, "seed": 42},
+            # ค่าเริ่มต้นของ Ollama (4096) ตัด transcript ยาว ๆ ทิ้งโดยไม่แจ้ง error
+            "options": {"temperature": 0, "seed": 42, "num_ctx": 12288},
         },
     )
     response.raise_for_status()

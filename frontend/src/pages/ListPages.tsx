@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText, thaiDate, todayIso, userName, type MyActionItem, type User } from "../api";
 import { useViewer } from "../viewer";
+import ApprovalCard from "./ApprovalCard";
 
 function useItems(path: string) {
   const [items, setItems] = useState<MyActionItem[] | null>(null);
@@ -11,7 +12,7 @@ function useItems(path: string) {
       .then(setItems)
       .catch((e) => setError(errorText(e)));
   }, [path]);
-  return { items, error };
+  return { items, setItems, error, setError };
 }
 
 const DAY_MS = 86_400_000;
@@ -38,11 +39,20 @@ type Props = {
   path: string;
   empty: (name: string) => ReactNode;
   note: (item: MyActionItem, users: User[]) => string;
+  approval?: boolean;
 };
 
-function TaskListPage({ title, path, empty, note }: Props) {
+function TaskListPage({ title, path, empty, note, approval }: Props) {
   const { users, userId } = useViewer();
-  const { items, error } = useItems(path);
+  const { items, setItems, error, setError } = useItems(path);
+  const approve = (id: number, approved: boolean) =>
+    api<MyActionItem>(`/action-items/${id}/approved`, { method: "PUT", body: { approved } })
+      .then(() => {
+        setItems((list) => list && list.map((i) => (i.id === id ? { ...i, approved } : i)));
+        setError("");
+        window.dispatchEvent(new Event("approvals-changed"));
+      })
+      .catch((e) => setError(errorText(e)));
   const today = todayIso();
   const name = userName(users, userId);
   return (
@@ -51,13 +61,35 @@ function TaskListPage({ title, path, empty, note }: Props) {
         <h1>{title}</h1>
         <p aria-live="polite" className="muted">
           {name}
-          {items && ` · ${items.length} รายการ`}
+          {items && (approval ? ` · รออนุมัติ ${items.filter((i) => !i.approved).length} จาก ${items.length} เรื่อง` : ` · ${items.length} รายการ`)}
         </p>
       </div>
       {error && <p className="error">{error}</p>}
       {!error && !items && <p className="muted">กำลังโหลด...</p>}
       {items && items.length === 0 && <div className="empty">{empty(name)}</div>}
-      {items && items.length > 0 && (
+      {approval && items && items.length > 0 && (
+        <ul className="task-list">
+          {[...items]
+            .sort((a, b) => Number(a.approved) - Number(b.approved))
+            .map((item) => (
+              <ApprovalCard
+                key={item.id}
+                title={item.task}
+                meta={`${note(item, users)} · กำหนด ${whenText(item, today).day}`}
+                detail={item.detail}
+                approved={item.approved}
+                canApprove
+                onApprove={(v) => approve(item.id, v)}
+                extra={
+                  <Link className="go" to={`/meetings/${item.meeting_id}`}>
+                    ดูการประชุม {shortDate(item.meeting_date)}
+                  </Link>
+                }
+              />
+            ))}
+        </ul>
+      )}
+      {!approval && items && items.length > 0 && (
         <ul className="task-list">
           {items.map((item) => {
             const w = whenText(item, today);
@@ -125,6 +157,7 @@ export function ApprovalsPage() {
     <TaskListPage
       title="รออนุมัติ"
       path="/me/approvals"
+      approval
       empty={(name) => (
         <>
           <p className="empty-head">ยังไม่มีเรื่องที่รอ{name}อนุมัติ</p>

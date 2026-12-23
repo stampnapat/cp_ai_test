@@ -16,6 +16,21 @@ class ExtractionResult(BaseModel):
     action_items: list[ExtractedItem]
 
 
+class DetailedItem(ExtractedItem):
+    """item หลังเติมรายละเอียดจาก LLM รอบสอง (ไม่อยู่ใน schema รอบแรก)"""
+
+    detail: str = ""
+
+
+class TaskDetail(BaseModel):
+    task_number: int
+    detail: str
+
+
+class DetailResult(BaseModel):
+    tasks: list[TaskDetail]
+
+
 # ---- schema ของ API ----
 from datetime import date as _date, datetime as _datetime  # noqa: E402
 from typing import Literal  # noqa: E402
@@ -45,6 +60,9 @@ class ActionItemOut(_ORM):
     approver_id: int | None
     status: Literal["draft", "confirmed"]
     edited_by_human: bool
+    detail: str
+    done: bool
+    approved: bool
 
 
 class MyActionItemOut(ActionItemOut):
@@ -84,6 +102,14 @@ class ActionItemUpdate(_ActionItemFields):
     deadline: _date | None = None
     deadline_text: str | None = None
     approver_id: int | None = None
+
+
+class DoneUpdate(BaseModel):
+    done: bool
+
+
+class ApprovedUpdate(BaseModel):
+    approved: bool
 
 
 class ActionItemCreate(_ActionItemFields):

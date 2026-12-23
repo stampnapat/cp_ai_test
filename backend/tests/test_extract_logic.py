@@ -72,3 +72,26 @@ def test_clean_drops_guessed_deadline_and_sets_self_approver():
     assert a.deadline is None
     assert (b.deadline, b.approver) == ("2026-12-22", "คุณวิภา")
     assert c.approver == "คุณอนันต์"
+
+
+def test_add_details_matches_by_task_number(monkeypatch):
+    from app import extract as ex
+    from app.schemas import DetailResult, ExtractedItem
+
+    items = [ExtractedItem(task=t, owner=None, deadline=None, deadline_text="", approver=None) for t in ("ก", "ข")]
+    reply = DetailResult(tasks=[{"task_number": 2, "detail": " ของข้อสอง "}, {"task_number": 9, "detail": "เกิน"}])
+    monkeypatch.setattr(ex, "chat_json", lambda messages, model: reply)
+    assert [i.detail for i in ex.add_details("x", items)] == ["", "ของข้อสอง"]
+
+
+def test_add_details_failure_keeps_items(monkeypatch):
+    from app import extract as ex
+    from app.llm import LLMError
+    from app.schemas import ExtractedItem
+
+    def boom(messages, model):
+        raise LLMError("x")
+
+    monkeypatch.setattr(ex, "chat_json", boom)
+    items = [ExtractedItem(task="ก", owner=None, deadline=None, deadline_text="", approver=None)]
+    assert [(i.task, i.detail) for i in ex.add_details("x", items)] == [("ก", "")]

@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    false,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -77,6 +78,7 @@ class ActionItem(Base):
         ForeignKey("meetings.id", ondelete="CASCADE"), index=True
     )
     task: Mapped[str] = mapped_column(Text)
+    detail: Mapped[str] = mapped_column(Text, default="", server_default="")
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     owner_is_all: Mapped[bool] = mapped_column(Boolean, default=False)
     owner_name_raw: Mapped[str] = mapped_column(Text, default="")
@@ -85,5 +87,7 @@ class ActionItem(Base):
     approver_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     status: Mapped[str] = mapped_column(String(20), default="draft")
     edited_by_human: Mapped[bool] = mapped_column(Boolean, default=False)
+    done: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    approved: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     meeting: Mapped[Meeting] = relationship(back_populates="action_items")
