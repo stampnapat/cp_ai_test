@@ -1,7 +1,7 @@
 from app.main import fail_stuck_meetings
 from app.db import SessionLocal
 from app.models import Meeting
-from tests.conftest import as_user, upload
+from tests.conftest import as_user, transcript_with, upload
 
 LLM_RESULT = {
     "summary": "- ยอดขายต่ำกว่าเป้า\n- ของบโปรโมชัน\n- ERP เลื่อน",
@@ -96,6 +96,59 @@ def test_startup_fails_stuck_processing_meetings(client, users):
     with SessionLocal() as db:
         m = db.query(Meeting).one()
         assert (m.status, m.error) == ("failed", "server restarted")
+
+
+# ---------- ผู้เข้าประชุมที่อ่านจากหัวไฟล์ ----------
+
+
+def attendee_names(client, mid: int, uid: int) -> list[str]:
+    m = client.get(f"/meetings/{mid}", headers=as_user(uid)).json()
+    return sorted(a["name"] for a in m["attendees"])
+
+
+def test_attendees_read_from_transcript_header(client, fake_llm, users):
+    fake_llm(LLM_RESULT)
+    content = transcript_with("คุณอนันต์", "คุณวิภา", "คุณธนา", "คุณมาลี", "คุณปิยะ")
+    r = upload(client, users["อนันต์"], content=content)
+    assert r.status_code == 201, r.text
+    assert attendee_names(client, r.json()["id"], users["อนันต์"]) == sorted(
+        ["คุณอนันต์", "คุณวิภา", "คุณธนา", "คุณมาลี", "คุณปิยะ"]
+    )
+
+
+def test_partial_header_gives_exactly_those_attendees(client, fake_llm, users):
+    fake_llm(LLM_RESULT)
+    r = upload(client, users["อนันต์"], content=transcript_with("คุณอนันต์", "ธนา"))
+    assert r.status_code == 201, r.text
+    # "ธนา" ไม่มีคำว่า คุณ ก็ยังจับคู่ได้ ส่วนคนที่ไม่อยู่ในบรรทัดไม่ถูกเพิ่ม
+    assert attendee_names(client, r.json()["id"], users["อนันต์"]) == ["คุณธนา", "คุณอนันต์"]
+
+
+def test_unknown_names_in_header_are_ignored(client, fake_llm, users):
+    fake_llm(LLM_RESULT)
+    r = upload(client, users["อนันต์"], content=transcript_with("คุณอนันต์", "คุณคนนอก"))
+    assert r.status_code == 201, r.text
+    assert attendee_names(client, r.json()["id"], users["อนันต์"]) == ["คุณอนันต์"]
+
+
+def test_missing_attendee_line_is_422(client, fake_llm, users):
+    fake_llm(LLM_RESULT)
+    r = upload(client, users["อนันต์"], content="ประชุมที่ไม่มีหัวรายชื่อ".encode())
+    assert r.status_code == 422
+    assert "ผู้เข้าประชุม" in r.json()["detail"]
+
+
+def test_header_with_no_known_name_is_422(client, fake_llm, users):
+    fake_llm(LLM_RESULT)
+    r = upload(client, users["อนันต์"], content=transcript_with("คุณคนนอก", "คุณใครก็ไม่รู้"))
+    assert r.status_code == 422
+
+
+def test_uploader_not_in_header_is_422(client, fake_llm, users):
+    fake_llm(LLM_RESULT)
+    r = upload(client, users["มาลี"], content=transcript_with("คุณอนันต์", "คุณวิภา"))
+    assert r.status_code == 422
+    assert "คุณไม่อยู่ในรายชื่อ" in r.json()["detail"]
 
 
 # ---------- 401 ----------

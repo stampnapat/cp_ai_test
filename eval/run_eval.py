@@ -4,7 +4,6 @@
 """
 
 import json
-import re
 import sys
 import time
 from dataclasses import dataclass
@@ -15,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.extract import extract, normalize_name  # noqa: E402
+from app.extract import attendees_from_transcript, extract, normalize_name  # noqa: E402
 
 SAMPLES = ROOT / "samples"
 MIN_RATIO = 0.5
@@ -80,14 +79,6 @@ def score(expected: dict, got: list[dict]) -> Score:
         pairs=match(expected["action_items"], got),
         forbidden_hits=forbidden,
     )
-
-
-def attendees_from_transcript(transcript: str) -> list[str]:
-    for line in transcript.splitlines():
-        if line.startswith("ผู้เข้าประชุม:"):
-            names = line.split(":", 1)[1].split(",")
-            return [re.sub(r"\(.*?\)", "", n).strip() for n in names if n.strip()]
-    return []
 
 
 def pct(x: float) -> str:

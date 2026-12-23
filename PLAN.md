@@ -44,7 +44,7 @@ type MyActionItem = ActionItem & { meeting_title: string; meeting_date: string }
 | Method | Path | Body | ตอบ |
 |---|---|---|---|
 | GET | `/users` | | `User[]` |
-| POST | `/meetings` | multipart `file`, `title`, `meeting_date`, `attendee_ids` (ซ้ำได้) | 201 `MeetingDetail` (status processing) |
+| POST | `/meetings` | multipart `file`, `title`, `meeting_date`, `attendee_ids` (ซ้ำได้, ไม่ส่งก็ได้) | 201 `MeetingDetail` (status processing); 422 ถ้าไม่ส่ง `attendee_ids` แล้วอ่านผู้เข้าประชุมจากไฟล์ไม่ได้ หรือคนอัปโหลดไม่อยู่ในรายชื่อ |
 | POST | `/meetings/{id}/retry` | | 202 `MeetingDetail`; 409 ถ้าไม่ใช่ failed |
 | GET | `/meetings` | | `MeetingSummary[]` ใหม่สุดก่อน |
 | GET | `/meetings/{id}` | | `MeetingDetail` |
@@ -91,3 +91,15 @@ type MyActionItem = ActionItem & { meeting_title: string; meeting_date: string }
 
 - เวลา 15 นาทีบน Mac เปล่าจริง (เครื่องนี้ติดตั้งอยู่แล้วบางส่วน; เวลาดาวน์โหลดโมเดล ~5GB ขึ้นกับเน็ต)
 - eval มีแค่ 1 ไฟล์ ตัวเลขจึงไม่ได้บอกคุณภาพทั่วไป
+
+## U6 ผู้เข้าประชุมอ่านจากไฟล์ + หน้าว่างที่อธิบายตัวเอง
+
+ผู้ใช้ตัดสินใจเอง หลังลองเดโม
+
+- [x] ย้าย `attendees_from_transcript` เข้า `backend/app/extract.py` ให้ API และ `eval/run_eval.py` ใช้ตัวเดียวกัน
+- [x] `POST /meetings` รับ `attendee_ids` แบบไม่บังคับ ถ้าไม่ส่งจะอ่านบรรทัด `ผู้เข้าประชุม:` แล้วจับคู่ผู้ใช้ด้วย `normalize_name`
+- [x] หน้าอัปโหลดเอาช่องติ๊กออก อ่านไฟล์ฝั่ง browser แล้วแสดงรายชื่อแบบอ่านอย่างเดียว ปิดปุ่ม "เริ่มสรุป" เมื่อไม่มีชื่อที่ตรง
+- [x] หน้า "รออนุมัติ" และ "งานของฉัน" ตอนว่าง อธิบายว่ารายการขึ้นเมื่อไหร่ พร้อมตัวอย่างประโยค และบอกให้สลับ "ดูในฐานะ"
+- [x] เมนู "รออนุมัติ" มีตัวเลขจำนวนรายการของคนที่กำลังดูอยู่ ซ่อนเมื่อเป็น 0
+- **ผลที่เห็น:** `pytest` ผ่าน 34 ข้อ (เพิ่ม 6 ข้อเรื่องการอ่านรายชื่อจากไฟล์), `npm run build` ผ่าน, `run_eval.py` ยังรันได้หลังย้าย parser
+- **ต่างจาก SPEC:** SPEC ข้อ 8.1 ให้ "ติ๊กผู้เข้าประชุม" ที่หน้าอัปโหลด เดโมนี้ไม่มีช่องติ๊กแล้ว เพราะรายชื่ออยู่ในหัวไฟล์ transcript อยู่แล้ว การให้ติ๊กซ้ำเป็นงานที่ผู้ใช้ต้องทำเองโดยไม่ได้อะไรเพิ่ม API ยังรับ `attendee_ids` ได้เหมือนเดิมสำหรับ client ที่อยากกำหนดเอง

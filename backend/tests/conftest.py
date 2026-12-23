@@ -70,10 +70,26 @@ def as_user(user_id: int) -> dict:
     return {"X-User-Id": str(user_id)}
 
 
-def upload(client, uploader: int, attendee_ids: list[int], content: bytes = "ประชุม".encode(), title="ประชุมทดสอบ"):
+def upload(
+    client,
+    uploader: int,
+    attendee_ids: list[int] | None = None,
+    content: bytes = "ประชุม".encode(),
+    title="ประชุมทดสอบ",
+):
+    """attendee_ids = None → ให้ backend อ่านผู้เข้าประชุมจากหัวไฟล์เอง"""
+    data = {"title": title, "meeting_date": "2026-12-15"}
+    if attendee_ids is not None:
+        data["attendee_ids"] = attendee_ids
     return client.post(
         "/meetings",
         headers=as_user(uploader),
-        data={"title": title, "meeting_date": "2026-12-15", "attendee_ids": attendee_ids},
+        data=data,
         files={"file": ("m.txt", content, "text/plain")},
     )
+
+
+def transcript_with(*names: str) -> bytes:
+    """ไฟล์ประชุมจำลองที่มีบรรทัดหัวเรื่องผู้เข้าประชุมแบบเดียวกับ samples/"""
+    header = ", ".join(f"{n} (ผู้บริหาร)" for n in names)
+    return f"ประชุมทดสอบ\nวันที่: 15 ธันวาคม 2569\nผู้เข้าประชุม: {header}\n\n[10:00] เริ่มประชุม\n".encode()

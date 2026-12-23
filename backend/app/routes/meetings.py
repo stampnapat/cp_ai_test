@@ -5,12 +5,26 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Uploa
 from sqlalchemy import select, update
 
 from app.deps import DB, CurrentUser, get_visible_meeting, require_attendee, visible_to
+from app.extract import attendees_from_transcript, normalize_name
 from app.models import ActionItem, Meeting, User
 from app.pipeline import run_pipeline
 from app.routes.action_items import apply_fields
 from app.schemas import ActionItemCreate, ActionItemOut, MeetingDetailOut, MeetingSummaryOut
 
 router = APIRouter()
+
+
+def detect_attendees(db, transcript: str, uploader: User) -> list[User]:
+    """อ่านผู้เข้าประชุมจากหัวไฟล์ แล้วจับคู่กับผู้ใช้ในระบบด้วยชื่อที่ตัด "คุณ" ออก"""
+    wanted = {normalize_name(n) for n in attendees_from_transcript(transcript)}
+    attendees = [u for u in db.scalars(select(User)) if normalize_name(u.name) in wanted]
+    if not attendees:
+        raise HTTPException(
+            422, "ไม่พบรายชื่อผู้เข้าประชุมในไฟล์ (ต้องมีบรรทัด 'ผู้เข้าประชุม: คุณ..., คุณ...')"
+        )
+    if uploader.id not in {u.id for u in attendees}:
+        raise HTTPException(422, "คุณไม่อยู่ในรายชื่อผู้เข้าประชุมในไฟล์นี้")
+    return attendees
 
 
 @router.post("/meetings", response_model=MeetingDetailOut, status_code=201)
@@ -21,21 +35,24 @@ async def create_meeting(
     file: Annotated[UploadFile, File()],
     title: Annotated[str, Form(min_length=1)],
     meeting_date: Annotated[date, Form()],
-    attendee_ids: Annotated[list[int], Form()],
+    attendee_ids: Annotated[list[int] | None, Form()] = None,
 ):
     try:
         transcript = (await file.read()).decode("utf-8")
     except UnicodeDecodeError:
         raise HTTPException(422, "ไฟล์ต้องเป็นข้อความ UTF-8")
-    attendees = db.scalars(select(User).where(User.id.in_(attendee_ids))).all()
-    if len(attendees) != len(set(attendee_ids)):
-        raise HTTPException(422, "attendee_ids มีผู้ใช้ที่ไม่มีอยู่จริง")
+    if attendee_ids:
+        attendees = list(db.scalars(select(User).where(User.id.in_(attendee_ids))).all())
+        if len(attendees) != len(set(attendee_ids)):
+            raise HTTPException(422, "attendee_ids มีผู้ใช้ที่ไม่มีอยู่จริง")
+    else:
+        attendees = detect_attendees(db, transcript, user)
     meeting = Meeting(
         title=title.strip(),
         meeting_date=meeting_date,
         transcript=transcript,
         status="processing",
-        attendees=list(attendees),
+        attendees=attendees,
     )
     db.add(meeting)
     db.commit()

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText, thaiDate, todayIso, userName, type MyActionItem, type User } from "../api";
 import { useViewer } from "../viewer";
@@ -33,24 +33,30 @@ function ownerText(item: MyActionItem, users: User[]) {
   return item.owner_name_raw || "ยังไม่ระบุคน";
 }
 
-type Props = { title: string; path: string; empty: string; note: (item: MyActionItem, users: User[]) => string };
+type Props = {
+  title: string;
+  path: string;
+  empty: (name: string) => ReactNode;
+  note: (item: MyActionItem, users: User[]) => string;
+};
 
 function TaskListPage({ title, path, empty, note }: Props) {
   const { users, userId } = useViewer();
   const { items, error } = useItems(path);
   const today = todayIso();
+  const name = userName(users, userId);
   return (
     <div className="page">
       <div className="page-head inline">
         <h1>{title}</h1>
         <p aria-live="polite" className="muted">
-          {userName(users, userId)}
+          {name}
           {items && ` · ${items.length} รายการ`}
         </p>
       </div>
       {error && <p className="error">{error}</p>}
       {!error && !items && <p className="muted">กำลังโหลด...</p>}
-      {items && items.length === 0 && <p className="empty">{empty}</p>}
+      {items && items.length === 0 && <div className="empty">{empty(name)}</div>}
       {items && items.length > 0 && (
         <ul className="task-list">
           {items.map((item) => {
@@ -80,12 +86,29 @@ function TaskListPage({ title, path, empty, note }: Props) {
   );
 }
 
+function SwitchHint() {
+  return (
+    <p className="small">
+      อยากดูของผู้บริหารคนอื่น เปลี่ยนช่อง &ldquo;ดูในฐานะ&rdquo; ที่มุมขวาบนได้เลย
+    </p>
+  );
+}
+
 export function MyWorkPage() {
   return (
     <TaskListPage
       title="งานของฉัน"
       path="/me/action-items"
-      empty="ยังไม่มีงานที่คุณต้องทำ"
+      empty={(name) => (
+        <>
+          <p className="empty-head">ยังไม่มีงานของ{name}</p>
+          <p>
+            งานจะขึ้นที่นี่เมื่อ AI พบว่า{name}เป็นคนรับผิดชอบงานในที่ประชุม
+            หรือเป็นงานที่สั่งให้ผู้เข้าประชุมทุกคนทำ
+          </p>
+          <SwitchHint />
+        </>
+      )}
       note={(item, users) =>
         item.owner_is_all
           ? "งานของผู้เข้าประชุมทุกคน"
@@ -102,7 +125,22 @@ export function ApprovalsPage() {
     <TaskListPage
       title="รออนุมัติ"
       path="/me/approvals"
-      empty="ไม่มีเรื่องที่รอคุณอนุมัติ"
+      empty={(name) => (
+        <>
+          <p className="empty-head">ยังไม่มีเรื่องที่รอ{name}อนุมัติ</p>
+          <p>
+            รายการจะขึ้นที่นี่เมื่อ AI อ่านบันทึกประชุมแล้วพบว่ามีคนระบุให้{name}เป็นผู้อนุมัติงานนั้น
+          </p>
+          <ul className="empty-examples">
+            <li>
+              &ldquo;ทำใบเสนอราคามาให้ผมอนุมัติ&rdquo; ผู้อนุมัติคือคนที่พูดประโยคนี้
+            </li>
+            <li>&ldquo;คุณวิภาพิจารณาอนุมัติงบ&rdquo; ผู้อนุมัติคือคุณวิภา</li>
+          </ul>
+          <p>ถ้าในประชุมไม่มีประโยคแบบนี้ หน้านี้จะว่าง ซึ่งไม่ใช่ข้อผิดพลาด</p>
+          <SwitchHint />
+        </>
+      )}
       note={(item, users) => `คนรับผิดชอบ: ${ownerText(item, users)}`}
     />
   );

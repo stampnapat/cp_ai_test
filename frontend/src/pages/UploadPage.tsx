@@ -12,29 +12,54 @@ function FileIcon() {
   );
 }
 
+const ATTENDEE_PREFIX = "ผู้เข้าประชุม:";
+
+/** ชื่อผู้เข้าประชุมจากหัวไฟล์ กฎเดียวกับ attendees_from_transcript ใน backend/app/extract.py */
+function attendeesFromTranscript(text: string): string[] {
+  const line = text.split("\n").find((l) => l.startsWith(ATTENDEE_PREFIX));
+  if (!line) return [];
+  return line
+    .slice(ATTENDEE_PREFIX.length)
+    .split(",")
+    .map((n) => n.replace(/\(.*?\)/g, "").trim())
+    .filter(Boolean);
+}
+
+const normalizeName = (name: string) => name.replace(/คุณ/g, "").replace(/\s/g, "").trim();
+
 export default function UploadPage() {
   const { users } = useViewer();
   const navigate = useNavigate();
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(todayIso());
-  const [attendees, setAttendees] = useState<number[]>(() => users.map((u) => u.id));
+  const [names, setNames] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  function toggle(id: number) {
-    setAttendees((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  const known = new Map(users.map((u) => [normalizeName(u.name), u]));
+  const matchedCount = names?.filter((n) => known.has(normalizeName(n))).length ?? 0;
+  const noAttendees = names !== null && matchedCount === 0;
+
+  async function pickFile(picked: File | null) {
+    setFile(picked);
+    setNames(null);
+    setError("");
+    if (!picked) return;
+    const text = await picked.text();
+    setNames(attendeesFromTranscript(text));
+    const firstLine = text.split("\n")[0]?.trim() ?? "";
+    if (!title.trim() && firstLine) setTitle(firstLine.slice(0, 200));
   }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!file) return setError("กรุณาเลือกไฟล์บันทึกการประชุม (.txt)");
-    if (attendees.length === 0) return;
+    if (noAttendees) return;
     const form = new FormData();
     form.append("file", file);
     form.append("title", title);
     form.append("meeting_date", date);
-    attendees.forEach((id) => form.append("attendee_ids", String(id)));
     setBusy(true);
     setError("");
     try {
@@ -68,7 +93,7 @@ export default function UploadPage() {
                 type="file"
                 accept=".txt,text/plain"
                 aria-label="ไฟล์บันทึกการประชุม (.txt)"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
               />
             </label>
           </div>
@@ -90,20 +115,31 @@ export default function UploadPage() {
             <input id="date" className="field" type="date" value={date} required onChange={(e) => setDate(e.target.value)} />
           </div>
         </div>
-        <fieldset>
-          <legend>ผู้เข้าประชุม</legend>
-          <div className="checks">
-            {users.map((u) => (
-              <label key={u.id}>
-                <input type="checkbox" checked={attendees.includes(u.id)} onChange={() => toggle(u.id)} />
-                {u.name} ({u.role})
-              </label>
-            ))}
+        {names !== null && (
+          <div className="group">
+            <div className="label">ผู้เข้าประชุม (อ่านจากไฟล์)</div>
+            {names.length > 0 && (
+              <div className="chips">
+                {names.map((name, i) => {
+                  const user = known.get(normalizeName(name));
+                  return (
+                    <span key={`${name}-${i}`} className={user ? "chip" : "chip unknown"}>
+                      {name}
+                      {user ? ` · ${user.role}` : " · ไม่มีในระบบ"}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+            <p className={noAttendees ? "error" : "small"}>
+              {noAttendees
+                ? "ไฟล์นี้ไม่มีรายชื่อผู้บริหารที่ระบบรู้จัก ต้องมีบรรทัดขึ้นต้นว่า \u201cผู้เข้าประชุม:\u201d แล้วตามด้วยชื่อ เช่น ผู้เข้าประชุม: คุณอนันต์ (CEO), คุณวิภา (CFO)"
+                : `ตรงกับผู้บริหารในระบบ ${matchedCount} คน ระบบจะใช้รายชื่อนี้เป็นผู้เข้าประชุม`}
+            </p>
           </div>
-        </fieldset>
-        {attendees.length === 0 && <p className="error">กรุณาเลือกผู้เข้าประชุมอย่างน้อย 1 คน</p>}
+        )}
         {error && <p className="error">{error}</p>}
-        <button type="submit" className="btn" disabled={busy || attendees.length === 0}>
+        <button type="submit" className="btn" disabled={busy || noAttendees}>
           {busy ? "กำลังอัปโหลด..." : "เริ่มสรุป"}
         </button>
       </form>

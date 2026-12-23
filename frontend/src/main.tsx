@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { api, errorText, getStoredUserId, storeUserId, type MeetingSummary, type User } from "./api";
+import { api, errorText, getStoredUserId, storeUserId, type MeetingSummary, type MyActionItem, type User } from "./api";
 import UploadPage from "./pages/UploadPage";
 import MeetingPage from "./pages/MeetingPage";
 import { ApprovalsPage, MyWorkPage } from "./pages/ListPages";
@@ -18,6 +18,7 @@ function Layout() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [userId, setUserId] = useState<number | null>(null);
   const [meetings, setMeetings] = useState<MeetingSummary[]>([]);
+  const [approvalCount, setApprovalCount] = useState(0);
   const [error, setError] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
@@ -41,6 +42,9 @@ function Layout() {
     api<MeetingSummary[]>("/meetings")
       .then(setMeetings)
       .catch(() => setMeetings([]));
+    api<MyActionItem[]>("/me/approvals")
+      .then((rows) => setApprovalCount(rows.length))
+      .catch(() => setApprovalCount(0));
   }, [userId, location.pathname]);
 
   function switchUser(id: number) {
@@ -61,7 +65,14 @@ function Layout() {
             อัปโหลด
           </NavLink>
           <NavLink to="/my-work">งานของฉัน</NavLink>
-          <NavLink to="/approvals">รออนุมัติ</NavLink>
+          <NavLink to="/approvals">
+            รออนุมัติ
+            {approvalCount > 0 && (
+              <span className="nav-count" aria-label={`${approvalCount} รายการ`}>
+                {approvalCount}
+              </span>
+            )}
+          </NavLink>
         </nav>
         <div className="header-tools">
           {meetings.length > 0 && (

@@ -25,6 +25,15 @@ def normalize_name(name: str | None) -> str | None:
     return key or None
 
 
+def attendees_from_transcript(transcript: str) -> list[str]:
+    """ชื่อผู้เข้าประชุมจากบรรทัด "ผู้เข้าประชุม: ..." ตัดวงเล็บตำแหน่งออก (ทั้ง API และ eval เรียกตัวนี้)"""
+    for line in transcript.splitlines():
+        if line.startswith("ผู้เข้าประชุม:"):
+            names = line.split(":", 1)[1].split(",")
+            return [re.sub(r"\(.*?\)", "", n).strip() for n in names if n.strip()]
+    return []
+
+
 def _month_end(d: date) -> date:
     return d.replace(day=calendar.monthrange(d.year, d.month)[1])
 

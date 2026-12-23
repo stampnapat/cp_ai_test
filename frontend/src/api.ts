@@ -44,8 +44,21 @@ export const getStoredUserId = () => Number(localStorage.getItem(USER_KEY)) || n
 export const storeUserId = (id: number) => localStorage.setItem(USER_KEY, String(id));
 
 export class ApiError extends Error {
-  constructor(public status: number) {
+  constructor(
+    public status: number,
+    public detail = "",
+  ) {
     super(`HTTP ${status}`);
+  }
+}
+
+/** ข้อความไทยจาก HTTPException ของ backend ถ้ามี (422 ของ FastAPI เองเป็น array จึงข้าม) */
+async function detailOf(res: Response): Promise<string> {
+  try {
+    const body = await res.json();
+    return typeof body?.detail === "string" ? body.detail : "";
+  } catch {
+    return "";
   }
 }
 
@@ -60,12 +73,13 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     body = JSON.stringify(init.body);
   }
   const res = await fetch(BASE + path, { method: init.method ?? "GET", headers, body });
-  if (!res.ok) throw new ApiError(res.status);
+  if (!res.ok) throw new ApiError(res.status, await detailOf(res));
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
 export function errorText(e: unknown): string {
   if (!(e instanceof ApiError)) return "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้";
+  if (e.detail) return e.detail;
   switch (e.status) {
     case 401:
       return "ไม่พบผู้ใช้ที่เลือก กรุณาเลือกผู้ใช้ใหม่";
