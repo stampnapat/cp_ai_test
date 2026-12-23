@@ -31,6 +31,21 @@ class DetailResult(BaseModel):
     tasks: list[TaskDetail]
 
 
+class TopicDetail(BaseModel):
+    topic_number: int
+    detail: str
+
+
+class TopicResult(BaseModel):
+    topics: list[TopicDetail]
+
+
+class Extraction(ExtractionResult):
+    """ผลรวมของ extract() (ไม่ได้ส่งเป็น schema ให้ LLM)"""
+
+    topic_details: list[str] = []
+
+
 # ---- schema ของ API ----
 from datetime import date as _date, datetime as _datetime  # noqa: E402
 from typing import Literal  # noqa: E402
@@ -82,6 +97,7 @@ class MeetingSummaryOut(_ORM):
 class MeetingDetailOut(MeetingSummaryOut):
     summary: str | None
     error: str | None
+    topic_details: list[str] | None
     attendees: list[UserOut]
     action_items: list[ActionItemOut]
 

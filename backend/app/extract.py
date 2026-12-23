@@ -5,7 +5,7 @@ import re
 from datetime import date, timedelta
 
 from app.llm import LLMError, chat_json
-from app.schemas import DetailedItem, DetailResult, ExtractedItem, ExtractionResult
+from app.schemas import DetailedItem, DetailResult, ExtractedItem, Extraction, ExtractionResult, TopicResult
 
 ALL_OWNER_WORDS = {"ทุกคน", "ทุกฝ่าย", "ทุกท่าน"}
 THAI_WEEKDAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"]
@@ -150,7 +150,42 @@ def add_details(transcript: str, items: list[ExtractedItem]) -> list[DetailedIte
     return detailed
 
 
-def extract(transcript: str, meeting_date: date, attendee_names: list[str]) -> ExtractionResult:
+TOPIC_PROMPT = """คุณจะได้ transcript การประชุมและหัวข้อการประชุมที่มีหมายเลขกำกับ ตอบเป็น JSON ตาม schema เท่านั้น
+สำหรับหัวข้อแต่ละข้อ เขียน detail เป็นภาษาไทย 2 ถึง 4 ประโยค เล่าว่าในวาระนั้นคุยอะไรกัน
+เช่นปัญหาหรือที่มา ตัวเลข ข้อกังวล ข้อสรุป และใครต้องทำอะไรต่อ
+- ห้ามเขียนแค่ทวนชื่อหัวข้อ
+- ห้ามนำเรื่องของวาระอื่นมาใส่ ห้ามแต่งหรือเดา
+- ถ้าในบทสนทนาไม่มีข้อมูลอื่น ให้ detail เป็น """""
+
+
+def split_topics(summary: str) -> list[str]:
+    """หัวข้อทีละบรรทัดจาก summary (ต้องตัดแบบเดียวกับหน้าเว็บ เพราะรายละเอียดจับคู่ตามลำดับ)"""
+    lines = (re.sub(r"^\s*-\s*", "", line).strip() for line in summary.split("\n"))
+    return [line for line in lines if line]
+
+
+def topic_details(transcript: str, summary: str) -> list[str]:
+    """เรียก LLM เขียนรายละเอียดของแต่ละหัวข้อ คืนรายการยาวเท่าจำนวนหัวข้อ"""
+    topics = split_topics(summary)
+    if not topics:
+        return []
+    numbered = "\n".join(f"{n}. {t}" for n, t in enumerate(topics, 1))
+    messages = [
+        {"role": "system", "content": TOPIC_PROMPT},
+        {"role": "user", "content": f"transcript:\n{transcript}\n\nหัวข้อ:\n{numbered}"},
+    ]
+    try:
+        result = chat_json(messages, TopicResult)
+    except LLMError:
+        return [""] * len(topics)  # เป็นส่วนเสริม ถ้าไม่สำเร็จยังใช้สรุปได้
+    by_number = {t.topic_number: t.detail.strip() for t in result.topics}
+    return [by_number.get(n, "") for n in range(1, len(topics) + 1)]
+
+
+def extract(transcript: str, meeting_date: date, attendee_names: list[str]) -> Extraction:
     result = _clean(chat_json(build_messages(transcript, meeting_date, attendee_names), ExtractionResult))
-    result.action_items = add_details(transcript, result.action_items)
-    return result
+    return Extraction(
+        summary=result.summary,
+        action_items=add_details(transcript, result.action_items),
+        topic_details=topic_details(transcript, result.summary),
+    )

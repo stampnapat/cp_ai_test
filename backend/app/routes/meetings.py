@@ -68,6 +68,7 @@ def retry_meeting(meeting_id: int, db: DB, user: CurrentUser, background: Backgr
         raise HTTPException(409, "ลองใหม่ได้เฉพาะการประชุมที่สถานะ failed")
     meeting.action_items.clear()
     meeting.summary = meeting.error = meeting.processing_seconds = None
+    meeting.topic_details = None
     meeting.status = "processing"
     db.commit()
     background.add_task(run_pipeline, meeting.id)

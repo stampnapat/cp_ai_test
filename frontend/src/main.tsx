@@ -1,11 +1,11 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, NavLink, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { api, errorText, getStoredUserId, storeUserId, type MyActionItem, type User } from "./api";
 import UploadPage from "./pages/UploadPage";
 import MeetingPage from "./pages/MeetingPage";
 import CalendarPage from "./pages/CalendarPage";
-import { ApprovalsPage, MyWorkPage } from "./pages/ListPages";
+import { ApprovalsPage, MeetingsPage } from "./pages/ListPages";
 import type { Viewer } from "./viewer";
 import "@fontsource/ibm-plex-sans-thai/500.css";
 import "@fontsource/ibm-plex-sans-thai/600.css";
@@ -58,14 +58,13 @@ function Layout() {
   return (
     <>
       <header className="header">
-        <NavLink to="/" className="brand">
+        <NavLink to="/" end className="brand">
           สรุปประชุม
         </NavLink>
         <nav className="nav" aria-label="เมนูหลัก">
-          <NavLink to="/" end>
+          <NavLink to="/upload">
             อัปโหลด
           </NavLink>
-          <NavLink to="/my-work">งานของฉัน</NavLink>
           <NavLink to="/approvals">
             รออนุมัติ
             {approvalCount > 0 && (
@@ -113,10 +112,11 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <Routes>
         <Route element={<Layout />}>
-          <Route index element={<UploadPage />} />
+          <Route index element={<MeetingsPage />} />
+          <Route path="upload" element={<UploadPage />} />
           <Route path="meetings/:id" element={<MeetingPage />} />
           <Route path="calendar" element={<CalendarPage />} />
-          <Route path="my-work" element={<MyWorkPage />} />
+          <Route path="my-work" element={<Navigate to="/" replace />} />
           <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="*" element={<div className="page"><p className="error">ไม่พบหน้านี้</p></div>} />
         </Route>

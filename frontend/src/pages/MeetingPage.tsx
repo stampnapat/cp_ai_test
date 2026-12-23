@@ -15,6 +15,7 @@ function Meeting({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<number[]>([]);
+  const [openTopics, setOpenTopics] = useState<number[]>([]);
 
   const load = useCallback(
     () =>
@@ -72,6 +73,9 @@ function Meeting({ id }: { id: string }) {
       setItems((list) => list.map((i) => (i.id === saved.id ? saved : i)));
       window.dispatchEvent(new Event("approvals-changed"));
     });
+
+  const toggleTopic = (n: number) =>
+    setOpenTopics((list) => (list.includes(n) ? list.filter((x) => x !== n) : [...list, n]));
 
   const retry = () =>
     act(async () => {
@@ -131,7 +135,15 @@ function Meeting({ id }: { id: string }) {
                 .map((line) => line.replace(/^\s*-\s*/, "").trim())
                 .filter(Boolean)
                 .map((line, i) => (
-                  <li key={i}>{line}</li>
+                  <li key={i}>
+                    <button type="button" className="task-toggle" aria-expanded={openTopics.includes(i)} onClick={() => toggleTopic(i)}>
+                      <span aria-hidden="true">{openTopics.includes(i) ? "▾" : "▸"}</span>
+                      {line}
+                    </button>
+                    {openTopics.includes(i) && (
+                      <div className="approval-detail">{detail.topic_details?.[i] || "ไม่มีรายละเอียดเพิ่มเติม"}</div>
+                    )}
+                  </li>
                 ))}
             </ol>
           </section>
