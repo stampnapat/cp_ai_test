@@ -4,8 +4,8 @@ import calendar
 import re
 from datetime import date, timedelta
 
-from app.llm import chat_json
-from app.schemas import ExtractionResult
+from app.llm import LLMError, chat_json
+from app.schemas import DetailedItem, DetailResult, ExtractedItem, ExtractionResult
 
 ALL_OWNER_WORDS = {"ทุกคน", "ทุกฝ่าย", "ทุกท่าน"}
 THAI_WEEKDAYS = ["จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์", "อาทิตย์"]
@@ -122,5 +122,35 @@ def _clean(result: ExtractionResult) -> ExtractionResult:
     return result
 
 
+DETAIL_PROMPT = """คุณจะได้ transcript การประชุมและรายการงานที่มีหมายเลขกำกับ ตอบเป็น JSON ตาม schema เท่านั้น
+สำหรับงานแต่ละข้อ เขียน detail เป็นภาษาไทย 1 ถึง 3 ประโยค อธิบายที่มาของงานจากบทสนทนาในวาระเดียวกัน
+เช่นเกิดปัญหาอะไร ตัวเลขหรืองบประมาณเท่าไร และมีข้อกังวลอะไร
+- ห้ามเขียนแค่ทวนชื่องาน คนรับผิดชอบ หรือกำหนดส่ง
+- ห้ามนำเรื่องของวาระอื่นมาใส่ ห้ามแต่งหรือเดา
+- ถ้าในบทสนทนาไม่มีข้อมูลอื่น ให้ detail เป็น """""
+
+
+def add_details(transcript: str, items: list[ExtractedItem]) -> list[DetailedItem]:
+    """เรียก LLM รอบสองเพื่อเขียนรายละเอียดของแต่ละงาน แยกจากรอบแรกไม่ให้กระทบการดึง action item"""
+    detailed = [DetailedItem(**item.model_dump()) for item in items]
+    if not detailed:
+        return detailed
+    numbered = "\n".join(f"{n}. {i.task} (คนรับผิดชอบ: {i.owner or '-'})" for n, i in enumerate(detailed, 1))
+    messages = [
+        {"role": "system", "content": DETAIL_PROMPT},
+        {"role": "user", "content": f"transcript:\n{transcript}\n\nรายการงาน:\n{numbered}"},
+    ]
+    try:
+        result = chat_json(messages, DetailResult)
+    except LLMError:
+        return detailed  # รายละเอียดเป็นส่วนเสริม ถ้าไม่สำเร็จยังใช้รายการงานได้
+    by_number = {t.task_number: t.detail.strip() for t in result.tasks}
+    for n, item in enumerate(detailed, 1):
+        item.detail = by_number.get(n, "")
+    return detailed
+
+
 def extract(transcript: str, meeting_date: date, attendee_names: list[str]) -> ExtractionResult:
-    return _clean(chat_json(build_messages(transcript, meeting_date, attendee_names), ExtractionResult))
+    result = _clean(chat_json(build_messages(transcript, meeting_date, attendee_names), ExtractionResult))
+    result.action_items = add_details(transcript, result.action_items)
+    return result

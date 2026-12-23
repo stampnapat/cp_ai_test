@@ -35,6 +35,7 @@ def run_pipeline(meeting_id: int) -> None:
                 meeting.action_items.append(
                     ActionItem(
                         task=item.task,
+                        detail=getattr(item, "detail", ""),
                         owner_id=owner.id if owner else None,
                         owner_is_all=owner_key == "ทุกคน",
                         owner_name_raw=item.owner or "",
