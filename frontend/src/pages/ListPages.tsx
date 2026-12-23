@@ -1,8 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { api, errorText, thaiDate, todayIso, userName, type MyActionItem, type User } from "../api";
+import { api, errorText, thaiDate, todayIso, userName, type MeetingSummary, type MyActionItem, type User } from "../api";
 import { useViewer } from "../viewer";
 import ApprovalCard from "./ApprovalCard";
+import { shortTitle } from "./CalendarPage";
 
 function useItems(path: string) {
   const [items, setItems] = useState<MyActionItem[] | null>(null);
@@ -40,9 +41,10 @@ type Props = {
   empty: (name: string) => ReactNode;
   note: (item: MyActionItem, users: User[]) => string;
   approval?: boolean;
+  footer?: (items: MyActionItem[]) => ReactNode;
 };
 
-function TaskListPage({ title, path, empty, note, approval }: Props) {
+function TaskListPage({ title, path, empty, note, approval, footer }: Props) {
   const { users, userId } = useViewer();
   const { items, setItems, error, setError } = useItems(path);
   const approve = (id: number, approved: boolean) =>
@@ -114,6 +116,7 @@ function TaskListPage({ title, path, empty, note, approval }: Props) {
           })}
         </ul>
       )}
+      {items && footer?.(items)}
     </div>
   );
 }
@@ -126,11 +129,48 @@ function SwitchHint() {
   );
 }
 
+/** ทุกการประชุมที่สรุปแล้ว รวมถึงครั้งที่ผู้ดูไม่มีงาน */
+function MeetingList({ items }: { items: MyActionItem[] }) {
+  const [meetings, setMeetings] = useState<MeetingSummary[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<MeetingSummary[]>("/meetings")
+      .then((list) => setMeetings(list.filter((m) => m.status === "ready")))
+      .catch((e) => setError(errorText(e)));
+  }, []);
+  if (error) return <p className="error">{error}</p>;
+  if (meetings.length === 0) return null;
+  return (
+    <section className="approvals-block">
+      <h2>การประชุมที่สรุปแล้ว</h2>
+      <ul className="task-list">
+        {meetings.map((m) => {
+          const mine = items.filter((i) => i.meeting_id === m.id).length;
+          return (
+            <li key={m.id} className="card task-card">
+              <div className="what">
+                <div className="title">{shortTitle(m.title)}</div>
+                <div className="note">
+                  {thaiDate(m.meeting_date)} · {mine ? `งานของคุณ ${mine} รายการ` : "ไม่มีงานของคุณ"}
+                </div>
+              </div>
+              <Link className="go" to={`/meetings/${m.id}`}>
+                ดูสรุป
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function MyWorkPage() {
   return (
     <TaskListPage
       title="งานของฉัน"
       path="/me/action-items"
+      footer={(items) => <MeetingList items={items} />}
       empty={(name) => (
         <>
           <p className="empty-head">ยังไม่มีงานของ{name}</p>

@@ -1,9 +1,10 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { api, errorText, getStoredUserId, storeUserId, type MeetingSummary, type MyActionItem, type User } from "./api";
+import { BrowserRouter, NavLink, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { api, errorText, getStoredUserId, storeUserId, type MyActionItem, type User } from "./api";
 import UploadPage from "./pages/UploadPage";
 import MeetingPage from "./pages/MeetingPage";
+import CalendarPage from "./pages/CalendarPage";
 import { ApprovalsPage, MyWorkPage } from "./pages/ListPages";
 import type { Viewer } from "./viewer";
 import "@fontsource/ibm-plex-sans-thai/500.css";
@@ -17,12 +18,10 @@ import "./style.css";
 function Layout() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [userId, setUserId] = useState<number | null>(null);
-  const [meetings, setMeetings] = useState<MeetingSummary[]>([]);
   const [approvalCount, setApprovalCount] = useState(0);
   const [approvalsVersion, setApprovalsVersion] = useState(0);
   const [error, setError] = useState("");
   const location = useLocation();
-  const navigate = useNavigate();
 
   useEffect(() => {
     api<User[]>("/users")
@@ -40,9 +39,6 @@ function Layout() {
 
   useEffect(() => {
     if (!userId) return;
-    api<MeetingSummary[]>("/meetings")
-      .then(setMeetings)
-      .catch(() => setMeetings([]));
     api<MyActionItem[]>("/me/approvals")
       .then((rows) => setApprovalCount(rows.filter((r) => !r.approved).length))
       .catch(() => setApprovalCount(0));
@@ -58,8 +54,6 @@ function Layout() {
     storeUserId(id);
     setUserId(id);
   }
-
-  const currentMeeting = location.pathname.startsWith("/meetings/") ? location.pathname.split("/")[2] : "";
 
   return (
     <>
@@ -82,19 +76,9 @@ function Layout() {
           </NavLink>
         </nav>
         <div className="header-tools">
-          {meetings.length > 0 && (
-            <label>
-              การประชุม
-              <select value={currentMeeting} onChange={(e) => e.target.value && navigate(`/meetings/${e.target.value}`)}>
-                <option value="">เลือก ({meetings.length})</option>
-                {meetings.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <NavLink to="/calendar" className="cal-link">
+            ปฏิทินการประชุม
+          </NavLink>
           {users && userId && (
             <label>
               ดูในฐานะ
@@ -131,6 +115,7 @@ createRoot(document.getElementById("root")!).render(
         <Route element={<Layout />}>
           <Route index element={<UploadPage />} />
           <Route path="meetings/:id" element={<MeetingPage />} />
+          <Route path="calendar" element={<CalendarPage />} />
           <Route path="my-work" element={<MyWorkPage />} />
           <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="*" element={<div className="page"><p className="error">ไม่พบหน้านี้</p></div>} />
